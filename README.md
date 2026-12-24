@@ -67,6 +67,7 @@ My first station analysis showed every station with exactly the same number of t
 - Only one month of data (July 2025), so no seasonal patterns.
 - Only one week of test data.
 - The model predicts total demand across the whole system, not per station.
+  - For example, it predicts how many trips there will be at Friday 5pm in Toronto instead of at a specific station.
 - Weather values are modelled estimates for downtown Toronto, not weather station readings.
 
 ## Next steps
