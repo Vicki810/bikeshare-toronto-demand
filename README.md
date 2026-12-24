@@ -9,7 +9,7 @@ Predicting how many Bike Share Toronto trips start each hour, and using the trip
 
 ## Why this matters
 
-Bike share stations get unbalanced. In the morning people ride from residential areas into downtown, so neighbourhood stations empty out and downtown stations fill up. The operator has to move bikes around by truck ("rebalancing"). Knowing how much demand to expect each hour, and which stations gain or lose bikes, is the input you need to plan that.
+Bike share stations often get unbalanced. In the morning people ride from residential areas into downtown, so neighbourhood stations empty out and downtown stations fill up. The operator has to move bikes around by truck ("rebalancing"). Knowing how much demand to expect each hour, and which stations gain or lose bikes, is the input you need to plan that.
 
 ## What I found
 
