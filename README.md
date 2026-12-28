@@ -1,83 +1,118 @@
-# Bike Share Toronto: Hourly Demand Forecasting
+# Bike Share Toronto: Demand Forecasting and Rebalancing
 
-Predicting how many Bike Share Toronto trips start each hour, and using the trip data to find which stations run empty or fill up during the morning rush.
+Forecasting hourly Bike Share Toronto demand (system-wide and for the 50 busiest stations), then feeding the station forecasts into a linear program that plans how many bikes to move before the weekday morning rush.
 
-**Tools:** Python, pandas, scikit-learn, matplotlib, Google Colab
-**Data:** 1,192,062 trips from July 2025 ([City of Toronto Open Data](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/)), plus hourly weather from [Open-Meteo](https://open-meteo.com/)
+**Tools:** Python, pandas, scikit-learn, PuLP (linear programming), matplotlib, Google Colab
+**Data:** 7,812,520 trips from all of 2025 ([City of Toronto Open Data](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/)), hourly weather from [Open-Meteo](https://open-meteo.com/), station locations from Bike Share Toronto's live GBFS feed
 
-[Open the notebook](bikeshare_demand.ipynb)
+Notebooks:
+- [Full year analysis (main)](bikeshare_full_year.ipynb)
+- [July 2025 analysis (first version)](bikeshare_demand.ipynb)
 
 ## Why this matters
 
-Bike share stations often get unbalanced. In the morning people ride from residential areas into downtown, so neighbourhood stations empty out and downtown stations fill up. The operator has to move bikes around by truck ("rebalancing"). Knowing how much demand to expect each hour, and which stations gain or lose bikes, is the input you need to plan that.
+Bike share stations often get unbalanced. In the morning people ride from residential areas into downtown, so neighbourhood stations empty out and downtown stations fill up. The operator has to move bikes around by truck ("rebalancing"). Knowing how much demand to expect at each station, and planning the moves ahead of time, means fewer empty and full stations.
 
-## What I found
+## Results summary
 
-### 1. Weekdays are commuting, weekends are leisure
+| What | Result |
+|---|---|
+| System-wide hourly forecast (random forest + weather) | MAE 156 trips/hour, **31% better** than a same-hour-last-week baseline |
+| Station-level forecasts (50 busiest stations) | **35–37% better** than each station's historical average |
+| Rebalancing LP using the forecasts | **31% fewer** bikes out of place than no rebalancing, **6% fewer** than an LP using historical averages |
 
-![Average trips per hour](hourly_pattern.png)
+## 1. Seasonal and daily patterns
 
-- Weekdays have two peaks: about 2,800 trips at 8am and about 4,500 at 5pm.
-- Weekends are one smooth curve peaking around 4pm.
-- Members create the commuting peaks. Casual riders mostly ride in the afternoon and evening.
-- The busiest stations in July were the Toronto Island ferry docks and the waterfront (summer leisure).
+![Seasonal patterns](seasonal.png)
 
-### 2. A random forest predicts hourly demand 29% better than the baseline
+- July had about 10x more trips than February (about 1.19M vs 0.12M).
+- Winter weekdays keep the same two commuter peaks (8am and 5pm), just about 5x smaller. Commuters keep riding in winter; leisure riding mostly disappears.
 
-I trained on July 1–24 and tested on the last week of July (July 25–31). I used a time-based split instead of a random one because in real life you predict the future from the past.
+![Weekday vs weekend, July](hourly_pattern.png)
 
-Features: hour, day of week, weekend flag, holiday flag (Canada Day).
+- Weekdays have commuting peaks at 8am and 5pm, weekends have one smooth afternoon curve.
+- Members create the commuting peaks; casual riders mostly ride in the afternoon and evening.
+
+## 2. System-wide hourly forecast
+
+Features: hour, day of week, month, weekend flag, Ontario holidays, temperature, precipitation, snowfall.
+
+Test set: the last 7 days of every month (so the test covers every season). Training: all other days.
 
 | Model | MAE (trips per hour) |
 |---|---|
-| **Random forest** | **125** |
-| Decision tree | 144 |
-| Baseline: same hour last week | 176 |
-| Linear regression | 687 |
+| **Random forest + weather** | **156** |
+| Random forest, no weather | 199 |
+| Baseline: same hour last week | 227 |
 
-MAE (mean absolute error) is how far off the predictions are on average. A typical hour has around 1,600 trips, so 125 is roughly an 8% error.
+- Weather cut the error by 22%. Temperature was almost as important as hour of day (feature importance 0.43 vs 0.46).
+- Precipitation had low importance overall because rainy hours are rare, but rain has a big effect when it happens: on July 26, 2025, trips fell 76% within two hours of light rain starting.
+- In my first July-only version, adding weather made the model worse (too few rainy hours in one month, so it overfit). A full year fixed that.
 
-Linear regression did the worst because it treats hour as a straight line, so it can't model the two daily peaks. Tree-based models can.
+![Actual vs predicted, July version](predictions.png)
 
-![Actual vs predicted](predictions.png)
+## 3. Station-level forecasts
 
-### 3. Rain matters, but one month isn't enough data to model it
+For the 50 busiest stations, I predicted both departures and arrivals every hour (438,000 station-hours). The baseline is the station's average for that hour on weekdays or weekends, which is what an operator could use without a model.
 
-The biggest miss was Saturday July 26 around 6pm, when trips suddenly dropped. Weather data showed rain starting at 5pm. Trips fell from 3,207 to 761 (-76%) in two hours, even though it was light rain (under 1 mm/hour).
+| | Departures | Arrivals |
+|---|---|---|
+| Baseline (historical average) | 2.83 | 2.84 |
+| **Random forest** | **1.85** | **1.80** |
 
-Adding temperature and rain as features made the model slightly worse (MAE 125 -> 140). July had very few rainy hours, so the model didn't have enough examples to learn from and overfit instead. I kept the model without weather as the final result. A full year of data should fix this.
+MAE in bikes per station per hour (average is about 3.8).
 
-### 4. Morning rush: bikes pile up downtown, neighbourhoods run empty
+## 4. Morning rush imbalance
 
-![Station imbalance](station_imbalance.png)
+![Station imbalance, July](station_imbalance.png)
 
-Net bikes gained per weekday morning (7–10am, excluding Canada Day):
+- Downtown stations fill up in the morning, especially the Financial District along Bay St and Hospital Row.
+- Residential areas around downtown (Liberty Village, Fort York, CityPlace, St. Lawrence, Queen West) lose bikes.
+- Losses are spread across many stations, while gains are concentrated in a few downtown stations.
 
-- **Filling up (risk of no empty docks):** the Financial District along Bay St (King/Bay, Adelaide/Bay, Front/Bay, Wellington/Bay) and Hospital Row (University/Gerrard, Elizabeth/Elm).
-- **Emptying (risk of no bikes):** residential areas around downtown, such as Liberty Village, Fort York, CityPlace, St. Lawrence and Queen West.
-- Losses are spread across many stations (about 20–30 bikes each), while gains are concentrated in a few downtown stations. So morning rebalancing means moving bikes out of the Bay St corridor and back to the residential edges.
-- King St W / Bay St gains about 285 bikes per morning, more than a normal station can hold. It's likely a staffed valet station, but I haven't confirmed that.
+## 5. Rebalancing with linear programming
+
+For each weekday morning (7–10am) in the test set, I formulated a transportation problem:
+
+- **Supply:** stations forecast to gain bikes (take bikes away before the rush)
+- **Demand:** stations forecast to lose bikes (bring bikes before the rush)
+- **Decision variables:** bikes moved from station j to station i
+- **Objective:** minimize total distance moved, plus a penalty for each bike of unmet shortage
+- **Constraints:** can't remove more than a station's forecast surplus; each shortage is either covered or penalized
+
+Then I checked each plan against what actually happened that morning.
+
+![Rebalancing results](rebalancing.png)
+
+| Plan (avg over 58 test weekdays, 45 mainland stations) | Bikes still out of place | Bike-km moved |
+|---|---|---|
+| No rebalancing | 647 | 0 |
+| LP using historical averages | 478 | 223 |
+| **LP using ML forecasts** | **449** | 241 |
+
+- Planning at all gave the biggest gain (about 26–31%).
+- Using the ML forecasts instead of averages gave an extra 6% improvement and beat the averages-based plan on 71% of days, at the cost of about 8% more bike-km.
 
 ## Data quality issue I found
 
-My first station analysis showed every station with exactly the same number of trips starting and ending, which is impossible. After checking, the `End_Station_Name` column in this file is a copy of `Start_Station_Name`. For trips where the start and end station IDs are different, the names still match 100% of the time. The `End_Station_Id` column is correct, so I used station IDs and looked up the names from the start columns.
+In the July analysis, every station showed exactly the same number of trips starting and ending, which is impossible. In this dataset, `End_Station_Name` is a copy of `Start_Station_Name`: for trips where the start and end station IDs are different, the names still match 100% of the time. `End_Station_Id` is correct, so all station analysis uses IDs, with names looked up from the start columns.
 
 ## Limitations
 
-- Only one month of data (July 2025), so no seasonal patterns.
-- Only one week of test data.
-- The model predicts total demand across the whole system, not per station.
-  - For example, it predicts how many trips there will be at Friday 5pm in Toronto instead of at a specific station.
+- The station forecasts and LP only cover the 50 busiest stations (45 after removing Toronto Island stations, which trucks can't reach).
+- Arrivals are counted by trip start hour, since trips are usually short.
+- The LP uses straight-line distances and ignores truck capacity, routes and dock capacity. It's a planning model, not a full routing system.
+- Station locations come from the current live feed, so a few 2025 stations may have moved.
 - Weather values are modelled estimates for downtown Toronto, not weather station readings.
 
 ## Next steps
 
-- Train on the full year of 2025 to capture seasons and give the model enough rainy hours to learn from.
-- Predict demand per station instead of system-wide.
-- Feed station-level forecasts into a linear program that decides how many bikes to move between stations while minimizing truck distance.
+- Add truck capacity and routing (a vehicle routing problem) on top of the transportation LP.
+- Use real station capacity and bike counts from the live feed as starting inventory.
+- Extend to all stations and to the evening rush.
 
 ## How to run
 
-1. Download the 2025 ridership zip from the [Open Data portal](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/) and take the July CSV (it's too big to store on GitHub).
-2. Upload it to Google Drive and open `bikeshare_demand.ipynb` in Google Colab.
-3. Change the file path in the loading cell to your copy of the CSV and run the cells in order.
+1. Download the 2025 ridership zip from the [Open Data portal](https://open.toronto.ca/dataset/bike-share-toronto-ridership-data/) (too big to store on GitHub).
+2. Upload the 12 monthly CSVs to Google Drive in a folder `bikeshare/2025`.
+3. Open `bikeshare_full_year.ipynb` in Google Colab and run the cells in order. Weather and station locations are downloaded automatically.
